@@ -1,4 +1,11 @@
 #include "systemcalls.h"
+#include <stdlib.h>
+#include <sys/wait.h>
+#include <unistd.h>
+#include <sys/types.h>
+#include <sys/stat.h>
+#include <fcntl.h>
+#include <stdio.h>
 
 /**
  * @param cmd the command to execute with system()
@@ -16,8 +23,14 @@ bool do_system(const char *cmd)
  *   and return a boolean true if the system() call completed with success
  *   or false() if it returned a failure
 */
+  int status = system(cmd);
+  if (status < 0)
+    return false;
 
+  if (WIFEXITED(status) && WEXITSTATUS(status) == 0)
     return true;
+
+  return false;
 }
 
 /**
@@ -58,10 +71,25 @@ bool do_exec(int count, ...)
  *   as second argument to the execv() command.
  *
 */
-
     va_end(args);
 
-    return true;
+    pid_t pid = fork();
+    if (pid < 0)
+      return false;
+    if (pid == 0) {
+      // in child process
+      execv(command[0], command);
+      _exit(EXIT_FAILURE);
+    }
+
+    int status;
+    if (waitpid (pid, &status, 0) < 0)
+      return false;
+
+    if (WIFEXITED(status) && WEXITSTATUS(status) == 0)
+      return true;
+
+    return false;
 }
 
 /**
@@ -95,5 +123,32 @@ bool do_exec_redirect(const char *outputfile, int count, ...)
 
     va_end(args);
 
-    return true;
+    int fd = open(outputfile, O_WRONLY|O_TRUNC|O_CREAT, 0644);
+    if (fd < 0)
+      return false;
+
+    pid_t pid = fork();
+    if (pid < 0) {
+      close(fd);
+      return false;
+    }
+
+    if (pid == 0) {
+      // in child process
+      if (dup2(fd, 1) < 0)
+	_exit(EXIT_FAILURE);
+      close(fd);
+      execv(command[0], command);
+      _exit(EXIT_FAILURE);
+    }
+
+    close(fd);
+    int status;
+    if (waitpid (pid, &status, 0) < 0)
+      return false;
+
+    if (WIFEXITED(status) && WEXITSTATUS(status) == 0)
+      return true;
+
+    return false;
 }
